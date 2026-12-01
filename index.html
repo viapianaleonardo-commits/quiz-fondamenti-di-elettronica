@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>EASA Part-66 Mod. 4 – Electronic Fundamentals</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom) 16px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .container { width: 100%; max-width: 720px; padding: 16px 0 40px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 16px; gap: 8px; flex-wrap: wrap;
+    }
+    h1 { font-size: 1.1rem; margin: 0; color: var(--accent); }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, select {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; font-size: 0.9rem; cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #0f172a; font-weight: 600; border: none; }
+    .stats {
+      display: flex; justify-content: space-between; font-size: 0.85rem;
+      color: var(--muted); margin-bottom: 12px; gap: 8px; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+    }
+    .q-header { font-size: 0.85rem; color: var(--accent); font-weight: 700; margin-bottom: 8px; }
+    .q-text { font-size: 1.05rem; line-height: 1.5; margin-bottom: 16px; white-space: pre-line; }
+    .q-img {
+      max-width: 100%; max-height: 260px; display: block; margin: 0 auto 16px;
+      background: #fff; padding: 8px; border-radius: 10px;
+    }
+    .options { display: flex; flex-direction: column; gap: 10px; }
+    .opt {
+      text-align: left; padding: 14px 16px; border-radius: 12px;
+      background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border);
+      font-size: 0.98rem; line-height: 1.4; transition: 0.15s;
+    }
+    .opt.correct { background: rgba(34, 197, 94, 0.2); border-color: var(--ok); color: #bbf7d0; }
+    .opt.wrong { background: rgba(239, 68, 68, 0.2); border-color: var(--err); color: #fecaca; }
+    .nav { display: flex; justify-content: space-between; margin-top: 20px; gap: 10px; }
+    .nav button { flex: 1; padding: 12px; font-weight: 600; }
+    .jump-bar { display: flex; gap: 8px; margin-top: 12px; }
+    .jump-bar input {
+      flex: 1; background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Module 4 · Electronic Fundamentals</h1>
+      <div class="controls">
+        <select id="modeSelect">
+          <option value="all">Tutte le domande (Q1–Q874)</option>
+          <option value="random">Ordine casuale</option>
+          <option value="wrong">Solo errori salvati</option>
+        </select>
+        <button id="resetWrongBtn" title="Azzera errori">Reset errori</button>
+      </div>
+    </header>
+
+    <div class="stats">
+      <span id="progressText">Caricamento...</span>
+      <span id="scoreText">Corrette: 0 | Errate: 0</span>
+    </div>
+
+    <div class="card" id="quizCard">
+      <div class="q-header" id="qId"></div>
+      <div class="q-text" id="qText"></div>
+      <img id="qImg" class="q-img" style="display:none;" alt="Diagramma domanda" />
+      <div class="options" id="optionsBox"></div>
+      <div class="nav">
+        <button id="prevBtn">← Precedente</button>
+        <button id="nextBtn" class="primary">Successiva →</button>
+      </div>
+      <div class="jump-bar">
+        <input type="number" id="jumpInput" min="1" max="874" placeholder="Vai alla domanda n. (1–874)" />
+        <button id="jumpBtn">Vai</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let allQuestions = [];
+    let deck = [];
+    let idx = 0;
+    let score = { ok: 0, err: 0 };
+    let answered = false;
+    const STORAGE_KEY = "part66_mod4_wrong";
+
+    function getWrongIds() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+      catch { return []; }
+    }
+    function saveWrongId(id, isWrong) {
+      let list = getWrongIds();
+      if (isWrong && !list.includes(id)) list.push(id);
+      if (!isWrong) list = list.filter(x => x !== id);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    function buildDeck() {
+      const mode = document.getElementById("modeSelect").value;
+      const wrongIds = getWrongIds();
+      if (mode === "wrong") {
+        deck = allQuestions.filter(q => wrongIds.includes(q.id));
+        if (deck.length === 0) {
+          alert("Nessun errore salvato! Torno a tutte le domande.");
+          document.getElementById("modeSelect").value = "all";
+          deck = [...allQuestions];
+        }
+      } else {
+        deck = [...allQuestions];
+        if (mode === "random") {
+          for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [deck[i], deck[j]] = [deck[j], deck[i]];
+          }
+        }
+      }
+      idx = 0;
+      render();
+    }
+
+    function render() {
+      if (!deck.length) return;
+      answered = false;
+      const q = deck[idx];
+      document.getElementById("qId").textContent = `Domanda ${q.id} (${idx + 1} di ${deck.length})`;
+      document.getElementById("qText").textContent = q.question;
+      document.getElementById("progressText").textContent = `Errori salvati: ${getWrongIds().length}`;
+      document.getElementById("scoreText").textContent = `Corrette: ${score.ok} | Errate: ${score.err}`;
+
+      const imgEl = document.getElementById("qImg");
+      if (q.image) {
+        imgEl.src = q.image;
+        imgEl.style.display = "block";
+      } else {
+        imgEl.style.display = "none";
+      }
+
+      const box = document.getElementById("optionsBox");
+      box.innerHTML = "";
+      ["A", "B", "C"].forEach(letter => {
+        if (!q.options[letter]) return;
+        const btn = document.createElement("button");
+        btn.className = "opt";
+        btn.innerHTML = `<strong>${letter}.</strong> ${q.options[letter]}`;
+        btn.onclick = () => selectOption(letter, btn);
+        box.appendChild(btn);
+      });
+    }
+
+    function selectOption(letter, btn) {
+      if (answered) return;
+      answered = true;
+      const q = deck[idx];
+      const buttons = document.querySelectorAll(".opt");
+      buttons.forEach((b, i) => {
+        const l = ["A", "B", "C"][i];
+        if (l === q.answer) b.classList.add("correct");
+      });
+      if (letter === q.answer) {
+        score.ok++;
+        saveWrongId(q.id, false);
+      } else {
+        btn.classList.add("wrong");
+        score.err++;
+        saveWrongId(q.id, true);
+      }
+      document.getElementById("scoreText").textContent = `Corrette: ${score.ok} | Errate: ${score.err}`;
+      document.getElementById("progressText").textContent = `Errori salvati: ${getWrongIds().length}`;
+    }
+
+    document.getElementById("prevBtn").onclick = () => { if (idx > 0) { idx--; render(); } };
+    document.getElementById("nextBtn").onclick = () => { if (idx < deck.length - 1) { idx++; render(); } };
+    document.getElementById("modeSelect").onchange = buildDeck;
+    document.getElementById("resetWrongBtn").onclick = () => {
+      localStorage.removeItem(STORAGE_KEY);
+      render();
+    };
+    document.getElementById("jumpBtn").onclick = () => {
+      const val = parseInt(document.getElementById("jumpInput").value, 10);
+      if (!val || val < 1 || val > allQuestions.length) return;
+      const targetIdx = deck.findIndex(item => item.id === `Q${val}`);
+      if (targetIdx !== -1) {
+        idx = targetIdx;
+        render();
+      } else {
+        alert("Domanda non presente nel filtro corrente.");
+      }
+    };
+
+    fetch("questions.json")
+      .then(r => r.json())
+      .then(data => { allQuestions = data; buildDeck(); })
+      .catch(() => { document.getElementById("qText").textContent = "Errore nel caricamento di questions.json"; });
+  </script>
+</body>
+</html>
